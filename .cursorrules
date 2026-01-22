@@ -23,8 +23,8 @@
 ## 3) 기술 스택 고정(원칙: 일관성)
 - Web: Next.js(App Router) + React + TypeScript
 - UI: Tailwind CSS + shadcn/ui, 모바일 우선, PWA 고려
-- Data: Postgres + Prisma, 입력 검증은 zod
-- Auth: 이메일 매직링크(next-auth/Auth.js 계열)
+- Data: Vercel Postgres (@vercel/postgres SDK), 입력 검증은 zod
+- Auth: 이메일 매직링크(next-auth/Auth.js 계열), 커스텀 어댑터 사용
 - Deploy: Vercel, Node 22.x 고정
 
 ## 4) 아키텍처/폴더 구조(권장 + 강제 경계)

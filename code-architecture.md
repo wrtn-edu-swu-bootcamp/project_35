@@ -37,9 +37,9 @@
 - 디자인 토큰은 `design-guide.md`의 컬러/타이포/여백 규칙을 그대로 반영
 
 ### 데이터/검증
-- **Postgres**(관리형 권장)
-- ORM: **Prisma 7.3.0** (스키마/마이그레이션/타입 안정성)
-  - 대안: Drizzle ORM 0.45.1 (원하면 전환 가능하지만 MVP는 Prisma로 고정)
+- **Vercel Postgres** (@vercel/postgres SDK)
+  - Vercel 대시보드에서 자동 연결, 환경변수 자동 설정
+  - SQL 직접 사용 (ORM 없이 경량화)
 - 스키마 검증: **zod 4.3.5**
 
 ### 인증(이메일 매직링크)
@@ -83,7 +83,7 @@ flowchart TD
 ## 3) Vercel 런타임/배포 아키텍처
 
 ### 런타임 선택 기준
-- **Node 런타임(기본)**: DB(Prisma) 접근, 외부 API 호출, 메일 발송 등 대부분의 서버 로직
+- **Node 런타임(기본)**: DB(@vercel/postgres) 접근, 외부 API 호출, 메일 발송 등 대부분의 서버 로직
 - **Edge 런타임(선택)**: 초저지연이 꼭 필요한 단순 읽기 API/리다이렉트 정도만(초기엔 사용하지 않아도 됨)
 
 ### Node 버전(권장 고정)
@@ -137,13 +137,13 @@ src/
     auth/
   server/
     auth/
+    db/               # Vercel Postgres 클라이언트
     permissions/
     services/
     rateLimit/
   db/
-    prisma/
-      schema.prisma
-    migrations/
+    schema.sql        # SQL 스키마 파일
+    migrate.mjs       # 마이그레이션 스크립트
   lib/
     env.ts
     fetcher.ts
@@ -188,232 +188,27 @@ src/
   - 따라서 “가족이 보는 약 목록”은 항상 `MedicationShare`를 통해서만 조회한다.
   - 절대로 “그룹의 모든 약” 같은 쿼리를 만들지 않는다.
 
-### Prisma 스키마(초안, MVP용)
+### SQL 스키마 (Vercel Postgres)
 
-```prisma
-// schema.prisma (요약 초안)
-// - 실제 구현 시 provider/url, generator, enum/인덱스는 프로젝트 상황에 맞게 조정
+스키마 파일: `src/db/schema.sql`
 
-enum MedicationSource {
-  OFFICIAL_API
-  USER_INPUT
-}
+주요 테이블:
+- `users`, `accounts`, `sessions`, `verification_tokens`: next-auth 호환 인증 테이블
+- `profiles`: 사용자 프로필 (닉네임, 이미지)
+- `family_groups`, `group_members`, `invites`: 가족 그룹/초대
+- `drug_catalog`, `ingredients`, `drug_catalog_ingredients`, `drug_aliases`: 약 카탈로그
+- `interaction_rules`: 상호작용 규칙
+- `medications`, `medication_shares`: 사용자 등록 약 및 공유
+- `report_issues`: 오류 신고
+- `access_logs`: 감사 로그
 
-enum ReportType {
-  DRUG_NAME
-  INGREDIENTS
-  WARNINGS
-  OTHER
-}
+ENUM 타입:
+- `medication_source`: OFFICIAL_API, USER_INPUT
+- `report_type`: DRUG_NAME, INGREDIENTS, WARNINGS, OTHER
+- `report_status`: OPEN, TRIAGED, RESOLVED, REJECTED
+- `access_action`: VIEW_SHARED_MED, VIEW_QUICK_CHECK_RESULT
 
-enum ReportStatus {
-  OPEN
-  TRIAGED
-  RESOLVED
-  REJECTED
-}
-
-enum AccessAction {
-  VIEW_SHARED_MED
-  VIEW_QUICK_CHECK_RESULT
-}
-
-model User {
-  id            String   @id @default(cuid())
-  email         String   @unique
-  emailVerified DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  profile       Profile?
-  memberships   GroupMember[]
-  meds          Medication[]
-  createdInvites Invite[] @relation("InviteCreatedBy")
-  reports       ReportIssue[]
-  accessLogs    AccessLog[]
-}
-
-model Profile {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  nickname  String
-  imageUrl  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model FamilyGroup {
-  id          String   @id @default(cuid())
-  name        String
-  ownerUserId String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  owner       User         @relation(fields: [ownerUserId], references: [id])
-  members     GroupMember[]
-  invites     Invite[]
-
-  @@index([ownerUserId])
-}
-
-model GroupMember {
-  id        String   @id @default(cuid())
-  groupId   String
-  userId    String
-  joinedAt  DateTime @default(now())
-  leftAt    DateTime?
-
-  group     FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sharedToMe MedicationShare[] @relation("SharedToMember")
-
-  @@unique([groupId, userId])
-  @@index([userId])
-  @@index([groupId])
-}
-
-model Invite {
-  id             String   @id @default(cuid())
-  groupId        String
-  createdByUserId String
-  tokenHash      String   @unique
-  expiresAt      DateTime
-  revokedAt      DateTime?
-  createdAt      DateTime @default(now())
-
-  group          FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  createdBy      User        @relation("InviteCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
-
-  @@index([groupId])
-  @@index([createdByUserId])
-}
-
-model Medication {
-  id            String   @id @default(cuid())
-  ownerUserId   String
-  displayName   String
-  source        MedicationSource
-  drugCatalogId String?
-  userInputIngredientsText String? // USER_INPUT일 때만 사용(원문)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  owner         User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  drugCatalog   DrugCatalog? @relation(fields: [drugCatalogId], references: [id], onDelete: SetNull)
-  shares        MedicationShare[]
-
-  @@index([ownerUserId])
-  @@index([drugCatalogId])
-}
-
-model MedicationShare {
-  id               String   @id @default(cuid())
-  medicationId     String
-  sharedToMemberId String
-  createdAt        DateTime @default(now())
-  revokedAt        DateTime?
-
-  medication       Medication  @relation(fields: [medicationId], references: [id], onDelete: Cascade)
-  sharedToMember   GroupMember @relation("SharedToMember", fields: [sharedToMemberId], references: [id], onDelete: Cascade)
-
-  @@unique([medicationId, sharedToMemberId])
-  @@index([sharedToMemberId])
-}
-
-model DrugCatalog {
-  id          String   @id @default(cuid())
-  productCode String?  @unique
-  name        String
-  sourceName  String   // 예: MFDS_NDRUG
-  sourceUpdatedAt DateTime?
-  fetchedAt   DateTime @default(now())
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  ingredients DrugCatalogIngredient[]
-  aliases     DrugAlias[]
-}
-
-model Ingredient {
-  id            String @id @default(cuid())
-  name          String
-  normalizedKey String @unique
-
-  inDrugs       DrugCatalogIngredient[]
-}
-
-model DrugCatalogIngredient {
-  id           String @id @default(cuid())
-  drugCatalogId String
-  ingredientId String
-  amountText   String?
-
-  drug         DrugCatalog @relation(fields: [drugCatalogId], references: [id], onDelete: Cascade)
-  ingredient   Ingredient  @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
-
-  @@unique([drugCatalogId, ingredientId])
-  @@index([ingredientId])
-}
-
-model DrugAlias {
-  id             String @id @default(cuid())
-  drugCatalogId  String
-  alias          String
-  normalizedAlias String
-
-  drug           DrugCatalog @relation(fields: [drugCatalogId], references: [id], onDelete: Cascade)
-
-  @@index([normalizedAlias])
-}
-
-model InteractionRule {
-  id            String @id @default(cuid())
-  ingredientAId String
-  ingredientBId String
-  severity      String // 예: CONTRAINDICATED / CAUTION / INFO
-  evidenceSource String
-  note          String?
-  active        Boolean @default(true)
-
-  @@unique([ingredientAId, ingredientBId])
-  @@index([active])
-}
-
-model ReportIssue {
-  id            String @id @default(cuid())
-  reporterUserId String
-  reportType    ReportType
-  message       String
-  medicationId  String?
-  drugCatalogId String?
-  attachmentUrl String?
-  status        ReportStatus @default(OPEN)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  reporter      User @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
-
-  @@index([status])
-  @@index([reporterUserId])
-}
-
-model AccessLog {
-  id            String @id @default(cuid())
-  viewerUserId  String
-  targetMemberId String
-  action        AccessAction
-  medicationId  String?
-  createdAt     DateTime @default(now())
-
-  viewer        User @relation(fields: [viewerUserId], references: [id], onDelete: Cascade)
-
-  @@index([viewerUserId])
-  @@index([targetMemberId])
-  @@index([createdAt])
-}
-```
+마이그레이션 실행: `pnpm db:migrate`
 
 #### 설계 메모(현실적인 MVP 타협)
 - `USER_INPUT` 약은 성분 정규화가 어렵기 때문에 MVP에서는 `userInputIngredientsText`를 우선 저장하고, Quick Check에서는 “확인불가”로 강등할 수 있게 설계한다.
@@ -682,8 +477,11 @@ flowchart TD
 ## 12) 환경변수/로컬 실행/배포 절차(개발자가 없어도 따라가기)
 
 ### 환경변수(예시)
-- **필수**
-  - `DATABASE_URL`
+- **Vercel Postgres** (Vercel 대시보드에서 자동 설정)
+  - `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NO_SSL`
+  - `POSTGRES_URL_NON_POOLING`, `POSTGRES_USER`, `POSTGRES_HOST`
+  - `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`
+- **인증**
   - `NEXTAUTH_SECRET` (또는 `AUTH_SECRET`)
   - `NEXTAUTH_URL` (또는 `AUTH_URL`)
   - `EMAIL_FROM`
@@ -692,15 +490,13 @@ flowchart TD
   - `MFDS_API_KEY` (식약처/공공데이터 키)
 - **운영(선택)**
   - `SENTRY_DSN`
-  - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
 
 ### Vercel 배포 순서(요약)
 1. GitHub 저장소 연결 → Vercel Import
 2. Vercel Project Settings에서 **Node Version 22** 지정
-3. Vercel 대시보드에서 Environment Variables 등록
-4. Postgres 연결(관리형 선택) → `DATABASE_URL` 설정
-5. 배포(Preview → Production)
-6. (선택) Vercel Cron 설정(약 데이터 캐시 갱신)
+3. Vercel 대시보드 → Storage → **Postgres** 추가 (환경변수 자동 설정)
+4. 배포 후 `pnpm db:migrate`로 스키마 적용 (또는 Vercel CLI 사용)
+5. (선택) Vercel Cron 설정(약 데이터 캐시 갱신)
 
 ### Vercel 빌드 설정(권장)
 - Install Command: `pnpm install --frozen-lockfile`

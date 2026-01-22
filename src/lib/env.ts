@@ -1,13 +1,11 @@
 type EnvKey =
-  | "DATABASE_URL"
+  | "POSTGRES_URL"
   | "NEXTAUTH_SECRET"
   | "NEXTAUTH_URL"
   | "EMAIL_FROM"
   | "RESEND_API_KEY"
   | "MFDS_API_KEY"
   | "SENTRY_DSN"
-  | "UPSTASH_REDIS_REST_URL"
-  | "UPSTASH_REDIS_REST_TOKEN"
   | "CRON_SECRET";
 
 function readEnv(key: EnvKey) {
@@ -18,17 +16,18 @@ function readEnv(key: EnvKey) {
 /**
  * 서버에서만 사용하세요.
  * - 라우트 핸들러/서비스 레이어에서 필요한 env를 강제하기 위한 유틸
+ *
+ * Vercel Postgres 환경변수는 Vercel 대시보드에서 자동 설정됩니다.
+ * @vercel/postgres SDK가 자동으로 POSTGRES_* 환경변수를 사용합니다.
  */
 export const env = {
-  DATABASE_URL: readEnv("DATABASE_URL"),
+  POSTGRES_URL: readEnv("POSTGRES_URL"),
   NEXTAUTH_SECRET: readEnv("NEXTAUTH_SECRET"),
   NEXTAUTH_URL: readEnv("NEXTAUTH_URL"),
   EMAIL_FROM: readEnv("EMAIL_FROM"),
   RESEND_API_KEY: readEnv("RESEND_API_KEY"),
   MFDS_API_KEY: readEnv("MFDS_API_KEY"),
   SENTRY_DSN: readEnv("SENTRY_DSN"),
-  UPSTASH_REDIS_REST_URL: readEnv("UPSTASH_REDIS_REST_URL"),
-  UPSTASH_REDIS_REST_TOKEN: readEnv("UPSTASH_REDIS_REST_TOKEN"),
   CRON_SECRET: readEnv("CRON_SECRET")
 } as const;
 
