@@ -7,3 +7,6 @@ out
 .env.local
 .env.*.local
 
+# Prisma generated client
+src/db/prisma/generated
+
