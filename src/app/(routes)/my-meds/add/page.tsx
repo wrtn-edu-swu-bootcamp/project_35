@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { TopBar } from "@/components/common/top-bar";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+  searchDrugsGlobal,
+  type DrugSearchResult,
+} from "@/lib/drug-search";
 
 // 검색 아이콘
 const SearchIcon = () => (
@@ -25,27 +29,60 @@ const SearchIcon = () => (
   </svg>
 );
 
-// 임시 검색 결과
-const mockSearchResults = [
-  { id: "1", name: "타이레놀 500mg", ingredients: ["아세트아미노펜 500mg"] },
-  { id: "2", name: "타이레놀 8시간 이알 서방정", ingredients: ["아세트아미노펜 650mg"] },
-  { id: "3", name: "어린이 타이레놀 현탁액", ingredients: ["아세트아미노펜 32mg/ml"] },
-];
+// 국기 이모지
+function getCountryFlag(country?: string) {
+  switch (country) {
+    case "US":
+      return "🇺🇸";
+    case "KR":
+      return "🇰🇷";
+    default:
+      return "🌍";
+  }
+}
 
-export default function AddMedPage() {
+function AddMedContent() {
   const router = useRouter();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDrug, setSelectedDrug] = useState<typeof mockSearchResults[0] | null>(null);
+  const searchParams = useSearchParams();
+  const prefillName = searchParams.get("prefill");
+
+  const [searchQuery, setSearchQuery] = useState(prefillName || "");
+  const [results, setResults] = useState<DrugSearchResult[]>([]);
+  const [selectedDrug, setSelectedDrug] = useState<DrugSearchResult | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [showDirectInput, setShowDirectInput] = useState(false);
   const [directInputName, setDirectInputName] = useState("");
   const [directInputIngredients, setDirectInputIngredients] = useState("");
 
-  // TODO: 실제 검색 API 연동
-  const searchResults = searchQuery.length >= 2
-    ? mockSearchResults.filter((d) =>
-        d.name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : [];
+  // 디바운스된 검색
+  const searchDrugs = useCallback(async (query: string) => {
+    if (query.length < 2) {
+      setResults([]);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await searchDrugsGlobal(query, 15);
+      setResults(response.results);
+    } catch (error) {
+      console.error("Search error:", error);
+      setResults([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // 디바운스 효과
+  useEffect(() => {
+    if (selectedDrug || showDirectInput) return;
+
+    const timer = setTimeout(() => {
+      searchDrugs(searchQuery);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchDrugs, selectedDrug, showDirectInput]);
 
   const handleRegister = () => {
     if (selectedDrug || (showDirectInput && directInputName)) {
@@ -55,82 +92,137 @@ export default function AddMedPage() {
   };
 
   return (
-    <div className="flex min-h-[calc(100dvh-80px)] flex-col">
-      <TopBar title="약 등록" showBack />
-
+    <>
       <div className="flex-1 px-4 py-6">
         {!showDirectInput ? (
           <>
-            {/* 검색 입력 */}
-            <div className="mb-4">
-              <Input
-                placeholder="약 이름 입력..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSelectedDrug(null);
-                }}
-                icon={<SearchIcon />}
-              />
+            {/* 안내 */}
+            <div className="mb-6">
+              <h2 className="text-lg font-bold text-[var(--color-text-primary)]">
+                복용 중인 약 등록
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                국내외 약물을 검색해서 등록하세요
+              </p>
             </div>
 
-            {/* 검색 결과 */}
-            {searchQuery.length >= 2 && (
-              <div className="mb-6 space-y-2">
-                {searchResults.length > 0 ? (
-                  searchResults.map((drug) => (
-                    <Card
-                      key={drug.id}
-                      className={`cursor-pointer transition-colors ${
-                        selectedDrug?.id === drug.id
-                          ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]"
-                          : "hover:bg-[var(--color-divider)]"
-                      }`}
-                      onClick={() => setSelectedDrug(drug)}
+            {/* 선택된 약 표시 */}
+            {selectedDrug && (
+              <Card className="mb-4 border-[var(--color-primary)] bg-[var(--color-primary-soft)]">
+                <CardContent className="p-4">
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg">
+                        {getCountryFlag(selectedDrug.country)}
+                      </span>
+                      <div>
+                        <p className="font-semibold text-[var(--color-text-primary)]">
+                          {selectedDrug.name}
+                        </p>
+                        <p className="text-xs text-[var(--color-text-secondary)]">
+                          {selectedDrug.sourceLabel}
+                        </p>
+                        {selectedDrug.activeIngredients.length > 0 && (
+                          <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
+                            성분: {selectedDrug.activeIngredients.slice(0, 2).join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setSelectedDrug(null);
+                        setSearchQuery("");
+                      }}
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:bg-white"
                     >
-                      <CardContent className="p-3">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <p className="font-medium text-[var(--color-text-primary)]">
-                              {drug.name}
-                            </p>
-                            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                              성분: {drug.ingredients.join(", ")}
-                            </p>
-                            <Badge variant="default" className="mt-2">
-                              공개 데이터 기반
-                            </Badge>
-                          </div>
-                          {selectedDrug?.id === drug.id && (
-                            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-primary)] text-white">
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* 검색 입력 */}
+            {!selectedDrug && (
+              <>
+                <div className="mb-4">
+                  <Input
+                    placeholder="약 이름 검색 (국내/해외 통합)"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    icon={<SearchIcon />}
+                  />
+                  <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">
+                    🇰🇷 국내 + 🇺🇸 해외 (FDA) 약물 통합 검색
+                  </p>
+                </div>
+
+                {/* 검색 결과 */}
+                {isLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--color-divider)] border-t-[var(--color-primary)]" />
+                  </div>
+                ) : results.length > 0 ? (
+                  <div className="mb-6 space-y-2">
+                    {results.map((drug) => (
+                      <Card
+                        key={drug.id}
+                        className="cursor-pointer transition-colors hover:bg-[var(--color-divider)]"
+                        onClick={() => {
+                          setSelectedDrug(drug);
+                          setSearchQuery(drug.name);
+                          setResults([]);
+                        }}
+                      >
+                        <CardContent className="p-3">
+                          <div className="flex items-start gap-3">
+                            <span className="mt-0.5 text-base">
+                              {getCountryFlag(drug.country)}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-medium text-[var(--color-text-primary)]">
+                                {drug.name}
+                              </p>
+                              {drug.activeIngredients.length > 0 && (
+                                <p className="mt-0.5 truncate text-xs text-[var(--color-text-secondary)]">
+                                  성분: {drug.activeIngredients.slice(0, 2).join(", ")}
+                                </p>
+                              )}
+                              <Badge
+                                variant={
+                                  drug.source === "korea" ? "primary" : "default"
+                                }
+                                className="mt-1 text-[10px]"
                               >
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
+                                {drug.sourceLabel}
+                              </Badge>
                             </div>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))
-                ) : (
-                  <Card>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ) : searchQuery.length >= 2 ? (
+                  <Card className="mb-6">
                     <CardContent className="p-4 text-center">
                       <p className="text-sm text-[var(--color-text-secondary)]">
                         일치하는 결과가 없어요
                       </p>
                     </CardContent>
                   </Card>
-                )}
-              </div>
+                ) : null}
+              </>
             )}
 
             {/* 직접 입력 버튼 */}
@@ -154,6 +246,15 @@ export default function AddMedPage() {
         ) : (
           <>
             {/* 직접 입력 폼 */}
+            <div className="mb-6">
+              <h2 className="text-lg font-bold text-[var(--color-text-primary)]">
+                직접 입력으로 등록
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                검색에 없는 약을 직접 입력해서 등록하세요
+              </p>
+            </div>
+
             <div className="mb-4">
               <label className="mb-2 block text-sm font-medium text-[var(--color-text-primary)]">
                 약 이름 *
@@ -176,11 +277,11 @@ export default function AddMedPage() {
               />
             </div>
 
-            <Card className="mb-6 border-dashed">
+            <Card className="mb-6 border-dashed bg-amber-50">
               <CardContent className="p-4">
                 <div className="flex items-start gap-2">
                   <Badge variant="unknown">확인불가</Badge>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
+                  <p className="text-xs text-amber-800">
                     직접 입력한 약은 비교 시 "확인불가"로 표시돼요.
                     정확한 비교를 위해 제품명/성분표를 약사에게 보여주세요.
                   </p>
@@ -221,6 +322,25 @@ export default function AddMedPage() {
           등록하기
         </Button>
       </div>
+    </>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div className="flex flex-1 items-center justify-center py-12">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--color-divider)] border-t-[var(--color-primary)]" />
+    </div>
+  );
+}
+
+export default function AddMedPage() {
+  return (
+    <div className="flex min-h-[calc(100dvh-80px)] flex-col">
+      <TopBar title="약 등록" showBack />
+      <Suspense fallback={<LoadingState />}>
+        <AddMedContent />
+      </Suspense>
     </div>
   );
 }
