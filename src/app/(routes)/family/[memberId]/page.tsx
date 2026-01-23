@@ -6,32 +6,120 @@ import { MedCard } from "@/components/common/med-card";
 import { EmptyState } from "@/components/common/empty-state";
 import { Card, CardContent } from "@/components/ui/card";
 
-// 임시 데이터
-const mockMemberData = {
-  id: "2",
-  nickname: "엄마",
-  sharedMeds: [
-    {
-      id: "1",
-      name: "혈압약 (아모디핀 5mg)",
-      ingredients: ["암로디핀 5mg"],
-      source: "official" as const,
-      updatedAt: "2024-01-10",
-    },
-    {
-      id: "2",
-      name: "당뇨약 (메트포르민 500mg)",
-      ingredients: ["메트포르민 500mg"],
-      source: "official" as const,
-      updatedAt: "2024-01-08",
-    },
-    {
-      id: "3",
-      name: "비타민D 1000IU",
-      ingredients: ["콜레칼시페롤"],
-      source: "user" as const,
-    },
-  ],
+// 멤버별 목업 데이터
+const mockMembersData: Record<
+  string,
+  {
+    id: string;
+    nickname: string;
+    avatar: string;
+    sharedMeds: {
+      id: string;
+      name: string;
+      ingredients: string[];
+      source: "official" | "user";
+      updatedAt?: string;
+    }[];
+  }
+> = {
+  "1": {
+    id: "1",
+    nickname: "나",
+    avatar: "😊",
+    sharedMeds: [
+      {
+        id: "1",
+        name: "타이레놀 500mg",
+        ingredients: ["아세트아미노펜 500mg"],
+        source: "official",
+        updatedAt: "2024-01-15",
+      },
+      {
+        id: "2",
+        name: "판콜에이 내복액",
+        ingredients: ["아세트아미노펜", "클로르페니라민"],
+        source: "official",
+        updatedAt: "2024-01-10",
+      },
+      {
+        id: "3",
+        name: "비타민D 1000IU",
+        ingredients: ["콜레칼시페롤"],
+        source: "official",
+        updatedAt: "2024-01-05",
+      },
+    ],
+  },
+  "2": {
+    id: "2",
+    nickname: "엄마",
+    avatar: "👩",
+    sharedMeds: [
+      {
+        id: "m1",
+        name: "혈압약 (아모디핀 5mg)",
+        ingredients: ["암로디핀 5mg"],
+        source: "official",
+        updatedAt: "2024-01-10",
+      },
+      {
+        id: "m2",
+        name: "당뇨약 (메트포르민 500mg)",
+        ingredients: ["메트포르민 500mg"],
+        source: "official",
+        updatedAt: "2024-01-08",
+      },
+      {
+        id: "m3",
+        name: "비타민D 1000IU",
+        ingredients: ["콜레칼시페롤"],
+        source: "user",
+      },
+      {
+        id: "m4",
+        name: "오메가3",
+        ingredients: ["EPA", "DHA"],
+        source: "official",
+        updatedAt: "2024-01-05",
+      },
+      {
+        id: "m5",
+        name: "칼슘제",
+        ingredients: ["탄산칼슘 500mg"],
+        source: "official",
+        updatedAt: "2024-01-03",
+      },
+    ],
+  },
+  "3": {
+    id: "3",
+    nickname: "아빠",
+    avatar: "👨",
+    sharedMeds: [
+      {
+        id: "d1",
+        name: "고지혈증약 (아토바스타틴 10mg)",
+        ingredients: ["아토바스타틴칼슘 10mg"],
+        source: "official",
+        updatedAt: "2024-01-12",
+      },
+      {
+        id: "d2",
+        name: "위장약 (란소프라졸 30mg)",
+        ingredients: ["란소프라졸 30mg"],
+        source: "official",
+        updatedAt: "2024-01-10",
+      },
+    ],
+  },
+};
+
+// 기본 멤버 데이터 (찾지 못할 경우)
+const defaultMember = {
+  id: "unknown",
+  nickname: "알 수 없음",
+  avatar: "❓",
+  sharedMeds: [],
 };
 
 export default function FamilyMemberPage({
@@ -41,8 +129,8 @@ export default function FamilyMemberPage({
 }) {
   const { memberId } = use(params);
 
-  // TODO: 실제 API에서 데이터 가져오기
-  const member = mockMemberData;
+  // memberId에 해당하는 멤버 데이터 가져오기
+  const member = mockMembersData[memberId] || defaultMember;
 
   return (
     <div className="flex min-h-[calc(100dvh-80px)] flex-col">
@@ -52,8 +140,8 @@ export default function FamilyMemberPage({
         {/* 멤버 정보 */}
         <Card className="mb-6">
           <CardContent className="flex items-center gap-4 p-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-xl font-semibold text-[var(--color-primary)]">
-              {member.nickname.charAt(0)}
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-2xl">
+              {member.avatar}
             </div>
             <div>
               <p className="text-lg font-semibold text-[var(--color-text-primary)]">
@@ -109,7 +197,7 @@ export default function FamilyMemberPage({
         )}
 
         {/* 안내 문구 */}
-        <Card className="mt-6 border-dashed bg-[var(--color-divider)]">
+        <Card className="mt-6 border-dashed bg-[var(--color-divider)]/50">
           <CardContent className="p-4">
             <div className="flex items-start gap-2">
               <svg
