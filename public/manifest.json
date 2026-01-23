@@ -1,0 +1,21 @@
+{
+  "name": "가족 약 안전 확인",
+  "short_name": "가족약안전",
+  "description": "가족이 공유한 약 성분/주의사항을 기반으로 중복 복용·상호작용 가능성을 빠르게 확인하는 정보 제공형 서비스",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#25c9b8",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

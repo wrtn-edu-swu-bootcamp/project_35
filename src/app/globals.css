@@ -1,14 +1,28 @@
 @import "tailwindcss";
 
-/* 기본 배경/텍스트 토큰(디자인 가이드 기반, 추후 shadcn 테마/토큰으로 정교화) */
+/* 디자인 가이드 기반 컬러 토큰 */
 :root {
+  /* 기본 */
   --color-bg: #ffffff;
-  --color-text-primary: #111827;
-  --color-text-secondary: #6b7280;
+  --color-surface: #ffffff;
   --color-border: #e5e7eb;
   --color-divider: #f1f3f5;
+
+  /* 텍스트 */
+  --color-text-primary: #111827;
+  --color-text-secondary: #6b7280;
+  --color-text-tertiary: #9ca3af;
+
+  /* 브랜드 */
   --color-primary: #25c9b8;
+  --color-primary-pressed: #1fb3a4;
   --color-primary-soft: #e6faf7;
+
+  /* 상태 (Semantic) */
+  --color-warning: #f59e0b;
+  --color-ok: #25c9b8;
+  --color-unknown: #9ca3af;
+  --color-error: #ef4444;
 }
 
 html,
