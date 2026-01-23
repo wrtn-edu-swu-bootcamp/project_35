@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { TopBar } from "@/components/common/top-bar";
@@ -92,31 +92,107 @@ const stateConfig = {
 function ResultContent() {
   const searchParams = useSearchParams();
   const drugName = searchParams.get("drug") || "알 수 없는 약";
+  const source = searchParams.get("source") || "unknown";
   const [showMedsList, setShowMedsList] = useState(false);
+  const [result, setResult] = useState<ResultData | null>(null);
 
-  // TODO: 실제 API에서 결과 가져오기
-  const result: ResultData = {
-    state: "warning",
-    drugName,
-    duplicateIngredients: ["아세트아미노펜"],
-    interactionHits: [
-      {
-        severity: "주의",
-        ingredients: ["아세트아미노펜", "이부프로펜"],
-        note: "간 독성 위험이 증가할 수 있어요",
-      },
-    ],
-    comparedMeds: ["타이레놀 500mg", "판콜에이 내복액"],
-  };
+  // 비교 분석 실행
+  useEffect(() => {
+    try {
+      const savedMeds = localStorage.getItem("myMeds");
+      const myMeds = savedMeds ? JSON.parse(savedMeds) : [];
+      const comparedMedNames = myMeds.map((m: any) => m.name);
+
+      // 간단한 분석 로직
+      let state: ResultState = "ok";
+      const duplicateIngredients: string[] = [];
+      const interactionHits: ResultData["interactionHits"] = [];
+
+      // 사용자 입력인 경우 확인불가
+      if (source === "user") {
+        state = "unknown";
+      } else {
+        // 약 이름으로 간단히 중복 체크 (실제로는 성분 기반 비교)
+        const inputNameLower = drugName.toLowerCase();
+        
+        for (const med of myMeds) {
+          // 같은 이름의 약이 이미 있는지 체크
+          if (med.name.toLowerCase().includes(inputNameLower) || 
+              inputNameLower.includes(med.name.toLowerCase())) {
+            state = "warning";
+            duplicateIngredients.push(med.name);
+          }
+
+          // 아세트아미노펜 관련 중복 체크
+          const hasAcetaminophen = (name: string) => 
+            name.includes("타이레놀") || 
+            name.includes("판콜") || 
+            name.includes("아세트아미노펜") ||
+            name.toLowerCase().includes("tylenol") ||
+            name.toLowerCase().includes("acetaminophen");
+
+          if (hasAcetaminophen(drugName) && myMeds.some((m: any) => hasAcetaminophen(m.name))) {
+            state = "warning";
+            if (!duplicateIngredients.includes("아세트아미노펜")) {
+              duplicateIngredients.push("아세트아미노펜");
+            }
+          }
+        }
+
+        // 일부 상호작용 예시
+        if (drugName.includes("이부프로펜") && myMeds.some((m: any) => m.name.includes("아스피린"))) {
+          state = "warning";
+          interactionHits.push({
+            severity: "주의",
+            ingredients: ["이부프로펜", "아스피린"],
+            note: "위장 출혈 위험이 증가할 수 있어요",
+          });
+        }
+      }
+
+      setResult({
+        state,
+        drugName,
+        duplicateIngredients,
+        interactionHits,
+        comparedMeds: comparedMedNames,
+      });
+    } catch (error) {
+      console.error("Failed to analyze:", error);
+      setResult({
+        state: "unknown",
+        drugName,
+        duplicateIngredients: [],
+        interactionHits: [],
+        comparedMeds: [],
+      });
+    }
+  }, [drugName, source]);
+
+  if (!result) {
+    return (
+      <div className="flex flex-1 items-center justify-center py-12">
+        <div className="text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-[var(--color-divider)] border-t-[var(--color-primary)]" />
+          <p className="mt-4 text-sm text-[var(--color-text-secondary)]">
+            비교 분석 중...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const config = stateConfig[result.state];
 
   // 약사에게 질문하기 템플릿
-  const pharmacistQuestion = `현재 ${result.comparedMeds.join(", ")} 약을 복용 중인데, ${drugName}과 같이 복용해도 되는지 확인 부탁드려요.${
-    result.duplicateIngredients.length > 0
-      ? ` 겹칠 수 있는 성분이 ${result.duplicateIngredients.join(", ")}인데, 중복 복용 위험이 있나요?`
-      : ""
-  }`;
+  const pharmacistQuestion =
+    result.comparedMeds.length > 0
+      ? `현재 ${result.comparedMeds.slice(0, 3).join(", ")} 약을 복용 중인데, ${drugName}과 같이 복용해도 되는지 확인 부탁드려요.${
+          result.duplicateIngredients.length > 0
+            ? ` 겹칠 수 있는 성분이 ${result.duplicateIngredients.join(", ")}인데, 중복 복용 위험이 있나요?`
+            : ""
+        }`
+      : `${drugName} 복용해도 되는지 확인 부탁드려요.`;
 
   const handleCopyQuestion = () => {
     navigator.clipboard.writeText(pharmacistQuestion);
@@ -246,40 +322,71 @@ function ResultContent() {
           </Card>
         )}
 
-        {/* 비교에 사용된 약 목록 */}
-        <div className="mb-6">
-          <button
-            className="flex w-full items-center justify-between py-2 text-sm text-[var(--color-text-secondary)]"
-            onClick={() => setShowMedsList(!showMedsList)}
-          >
-            <span>비교에 사용된 약 ({result.comparedMeds.length}개)</span>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`transition-transform ${showMedsList ? "rotate-180" : ""}`}
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </button>
-          {showMedsList && (
-            <div className="mt-2 space-y-1">
-              {result.comparedMeds.map((med, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-lg bg-[var(--color-divider)] px-3 py-2 text-sm text-[var(--color-text-secondary)]"
+        {/* 비교 대상이 없는 경우 안내 */}
+        {result.comparedMeds.length === 0 && (
+          <Card className="mb-4 border-dashed bg-blue-50">
+            <CardContent className="p-4">
+              <div className="flex items-start gap-2">
+                <svg
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 text-blue-600"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
                 >
-                  {med}
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+                <div className="text-sm text-blue-800">
+                  <p className="mb-2 font-medium">비교할 약이 없어요</p>
+                  <p className="text-xs">
+                    "내 약" 메뉴에서 복용 중인 약을 등록하면 더 정확한 비교가 가능해요
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 비교에 사용된 약 목록 */}
+        {result.comparedMeds.length > 0 && (
+          <div className="mb-6">
+            <button
+              className="flex w-full items-center justify-between py-2 text-sm text-[var(--color-text-secondary)]"
+              onClick={() => setShowMedsList(!showMedsList)}
+            >
+              <span>비교에 사용된 약 ({result.comparedMeds.length}개)</span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`transition-transform ${showMedsList ? "rotate-180" : ""}`}
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            {showMedsList && (
+              <div className="mt-2 space-y-1">
+                {result.comparedMeds.map((med, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-lg bg-[var(--color-divider)] px-3 py-2 text-sm text-[var(--color-text-secondary)]"
+                  >
+                    {med}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 안전 고지 */}
         <SafetyNotice className="mb-6" />
@@ -290,9 +397,14 @@ function ResultContent() {
         <Button className="w-full" size="lg" onClick={handleCopyQuestion}>
           약사에게 질문하기 (문구 복사)
         </Button>
-        <Button variant="outline" asChild className="w-full">
-          <Link href="/quick-check">다른 약 비교하기</Link>
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" asChild className="w-full">
+            <Link href="/quick-check">다른 약 비교</Link>
+          </Button>
+          <Button variant="secondary" asChild className="w-full">
+            <Link href="/my-meds/add">내 약 등록</Link>
+          </Button>
+        </div>
       </div>
     </>
   );

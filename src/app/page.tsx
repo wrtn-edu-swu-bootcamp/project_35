@@ -1,3 +1,6 @@
+"use client";
+
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,10 +13,32 @@ import {
 } from "@/components/icons/pharmacy-icons";
 
 export default function HomePage() {
-  // TODO: 실제 데이터 연동 시 서버 컴포넌트에서 가져오기
-  const medsCount = 0;
-  const familyGroup = null;
-  const memberCount = 0;
+  const [medsCount, setMedsCount] = useState(0);
+  const [profile, setProfile] = useState<{ nickname: string } | null>(null);
+
+  // 데이터 불러오기
+  useEffect(() => {
+    try {
+      // 내 약 개수
+      const savedMeds = localStorage.getItem("myMeds");
+      if (savedMeds) {
+        const meds = JSON.parse(savedMeds);
+        setMedsCount(meds.length);
+      }
+
+      // 프로필 정보
+      const savedProfile = localStorage.getItem("userProfile");
+      if (savedProfile) {
+        const profileData = JSON.parse(savedProfile);
+        setProfile(profileData);
+      }
+    } catch (error) {
+      console.error("Failed to load data:", error);
+    }
+  }, []);
+
+  const familyGroup = null; // TODO: 실제 가족 그룹 데이터
+  const memberCount = 3; // TODO: 실제 구성원 수
 
   return (
     <div className="bg-gradient-to-b from-[var(--color-primary-soft)] to-[var(--color-bg)]">
@@ -29,25 +54,39 @@ export default function HomePage() {
               약속
             </span>
           </div>
-          <Link
-            href="/settings"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--color-text-secondary)] hover:bg-white/50"
-          >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <div className="flex items-center gap-2">
+            {profile && (
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-primary)] text-white text-sm font-semibold">
+                {profile.nickname.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <Link
+              href="/settings"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--color-text-secondary)] hover:bg-white/50"
             >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-            </svg>
-          </Link>
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+              </svg>
+            </Link>
+          </div>
         </div>
+
+        {/* 인사말 */}
+        {profile && (
+          <p className="mb-2 text-sm text-[var(--color-text-secondary)]">
+            안녕하세요, {profile.nickname}님
+          </p>
+        )}
 
         {/* 메인 타이틀 + 일러스트 */}
         <div className="relative mb-6">

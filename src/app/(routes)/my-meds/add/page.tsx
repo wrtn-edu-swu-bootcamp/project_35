@@ -53,6 +53,7 @@ function AddMedContent() {
   const [showDirectInput, setShowDirectInput] = useState(false);
   const [directInputName, setDirectInputName] = useState("");
   const [directInputIngredients, setDirectInputIngredients] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
   // 디바운스된 검색
   const searchDrugs = useCallback(async (query: string) => {
@@ -84,11 +85,72 @@ function AddMedContent() {
     return () => clearTimeout(timer);
   }, [searchQuery, searchDrugs, selectedDrug, showDirectInput]);
 
-  const handleRegister = () => {
-    if (selectedDrug || (showDirectInput && directInputName)) {
-      // TODO: API 호출
+  const handleRegister = async () => {
+    if (!selectedDrug && !(showDirectInput && directInputName.trim())) return;
+
+    setIsSaving(true);
+    try {
+      // 로컬 스토리지에서 기존 약 목록 가져오기
+      const myMeds = JSON.parse(localStorage.getItem("myMeds") || "[]");
+
+      // 새 약 추가
+      const newMed = showDirectInput
+        ? {
+            id: `med-${Date.now()}`,
+            name: directInputName.trim(),
+            genericName: "",
+            ingredients: directInputIngredients
+              ? directInputIngredients.split(",").map((s) => s.trim())
+              : [],
+            source: "user",
+            sourceLabel: "직접 입력",
+            country: undefined,
+            isShared: false,
+            sharedCount: 0,
+            createdAt: new Date().toISOString(),
+          }
+        : {
+            id: selectedDrug!.id,
+            name: selectedDrug!.name,
+            genericName: selectedDrug!.genericName || "",
+            ingredients: selectedDrug!.activeIngredients,
+            source: selectedDrug!.source,
+            sourceLabel: selectedDrug!.sourceLabel,
+            country: selectedDrug!.country,
+            manufacturer: selectedDrug!.manufacturer,
+            dosageForm: selectedDrug!.dosageForm,
+            isShared: false,
+            sharedCount: 0,
+            createdAt: new Date().toISOString(),
+          };
+
+      // 중복 체크 (같은 이름의 약이 있는지)
+      const exists = myMeds.some((med: any) => med.name === newMed.name);
+      if (exists) {
+        alert("이미 등록된 약입니다.");
+        return;
+      }
+
+      myMeds.push(newMed);
+      localStorage.setItem("myMeds", JSON.stringify(myMeds));
+
+      // 짧은 지연 후 목록 페이지로 이동
+      await new Promise((resolve) => setTimeout(resolve, 500));
       router.push("/my-meds");
+    } finally {
+      setIsSaving(false);
     }
+  };
+
+  const handleSelectDrug = (drug: DrugSearchResult) => {
+    setSelectedDrug(drug);
+    setSearchQuery(drug.name);
+    setResults([]);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedDrug(null);
+    setSearchQuery("");
   };
 
   return (
@@ -125,15 +187,14 @@ function AddMedContent() {
                         {selectedDrug.activeIngredients.length > 0 && (
                           <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
                             성분: {selectedDrug.activeIngredients.slice(0, 2).join(", ")}
+                            {selectedDrug.activeIngredients.length > 2 &&
+                              ` 외 ${selectedDrug.activeIngredients.length - 2}개`}
                           </p>
                         )}
                       </div>
                     </div>
                     <button
-                      onClick={() => {
-                        setSelectedDrug(null);
-                        setSearchQuery("");
-                      }}
+                      onClick={handleClearSelection}
                       className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:bg-white"
                     >
                       <svg
@@ -179,11 +240,7 @@ function AddMedContent() {
                       <Card
                         key={drug.id}
                         className="cursor-pointer transition-colors hover:bg-[var(--color-divider)]"
-                        onClick={() => {
-                          setSelectedDrug(drug);
-                          setSearchQuery(drug.name);
-                          setResults([]);
-                        }}
+                        onClick={() => handleSelectDrug(drug)}
                       >
                         <CardContent className="p-3">
                           <div className="flex items-start gap-3">
@@ -271,7 +328,7 @@ function AddMedContent() {
                 성분 (선택)
               </label>
               <Input
-                placeholder="성분표 원문 (모르면 비워도 됨)"
+                placeholder="성분표 원문 (쉼표로 구분, 모르면 비워도 됨)"
                 value={directInputIngredients}
                 onChange={(e) => setDirectInputIngredients(e.target.value)}
               />
@@ -316,10 +373,13 @@ function AddMedContent() {
         <Button
           className="w-full"
           size="lg"
-          disabled={!selectedDrug && !(showDirectInput && directInputName)}
+          disabled={
+            (!selectedDrug && !(showDirectInput && directInputName.trim())) ||
+            isSaving
+          }
           onClick={handleRegister}
         >
-          등록하기
+          {isSaving ? "등록 중..." : "등록하기"}
         </Button>
       </div>
     </>

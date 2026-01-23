@@ -1,21 +1,24 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { TopBar } from "@/components/common/top-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
-// 임시 데이터
-const mockMed = {
-  id: "1",
-  name: "타이레놀 500mg",
-};
+interface MyMed {
+  id: string;
+  name: string;
+  isShared: boolean;
+  sharedCount: number;
+  sharedTo?: string[];
+}
 
+// 임시 가족 멤버 데이터
 const mockFamilyMembers = [
-  { id: "1", nickname: "엄마", isShared: true },
-  { id: "2", nickname: "아빠", isShared: true },
-  { id: "3", nickname: "동생", isShared: false },
+  { id: "2", nickname: "엄마", avatar: "👩" },
+  { id: "3", nickname: "아빠", avatar: "👨" },
 ];
 
 export default function ShareSettingPage({
@@ -25,12 +28,28 @@ export default function ShareSettingPage({
 }) {
   const { id } = use(params);
   const router = useRouter();
+  const [med, setMed] = useState<MyMed | null>(null);
+  const [sharedMembers, setSharedMembers] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // TODO: 실제 API에서 데이터 가져오기
-  const med = mockMed;
-  const [sharedMembers, setSharedMembers] = useState<string[]>(
-    mockFamilyMembers.filter((m) => m.isShared).map((m) => m.id)
-  );
+  // 약 정보 불러오기
+  useEffect(() => {
+    try {
+      const savedMeds = localStorage.getItem("myMeds");
+      if (savedMeds) {
+        const meds = JSON.parse(savedMeds);
+        const foundMed = meds.find((m: MyMed) => m.id === id);
+        if (foundMed) {
+          setMed(foundMed);
+          setSharedMembers(foundMed.sharedTo || []);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load med:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [id]);
 
   const toggleMember = (memberId: string) => {
     setSharedMembers((prev) =>
@@ -41,9 +60,70 @@ export default function ShareSettingPage({
   };
 
   const handleSave = () => {
-    // TODO: API 호출
-    router.back();
+    try {
+      const savedMeds = localStorage.getItem("myMeds");
+      if (savedMeds) {
+        const meds = JSON.parse(savedMeds);
+        const updatedMeds = meds.map((m: any) =>
+          m.id === id
+            ? {
+                ...m,
+                isShared: sharedMembers.length > 0,
+                sharedCount: sharedMembers.length,
+                sharedTo: sharedMembers,
+                updatedAt: new Date().toISOString(),
+              }
+            : m
+        );
+        localStorage.setItem("myMeds", JSON.stringify(updatedMeds));
+      }
+      router.back();
+    } catch (error) {
+      console.error("Failed to save share settings:", error);
+    }
   };
+
+  const handleDelete = () => {
+    if (confirm("이 약을 삭제하시겠어요?")) {
+      try {
+        const savedMeds = localStorage.getItem("myMeds");
+        if (savedMeds) {
+          const meds = JSON.parse(savedMeds);
+          const updatedMeds = meds.filter((m: any) => m.id !== id);
+          localStorage.setItem("myMeds", JSON.stringify(updatedMeds));
+        }
+        router.push("/my-meds");
+      } catch (error) {
+        console.error("Failed to delete med:", error);
+      }
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[calc(100dvh-80px)] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--color-divider)] border-t-[var(--color-primary)]" />
+      </div>
+    );
+  }
+
+  if (!med) {
+    return (
+      <div className="flex min-h-[calc(100dvh-80px)] flex-col">
+        <TopBar title="공유 설정" showBack />
+        <div className="flex flex-1 items-center justify-center px-4 text-center">
+          <div>
+            <h3 className="text-lg font-semibold text-[var(--color-text-primary)]">
+              약을 찾을 수 없어요
+            </h3>
+            <Button asChild className="mt-4">
+              <Link href="/my-meds">내 약 목록으로</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-[calc(100dvh-80px)] flex-col">
@@ -89,8 +169,8 @@ export default function ShareSettingPage({
                   onClick={() => toggleMember(member.id)}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-divider)] text-[var(--color-text-secondary)]">
-                      {member.nickname.charAt(0)}
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-divider)] text-xl">
+                      {member.avatar}
                     </div>
                     <span className="font-medium text-[var(--color-text-primary)]">
                       {member.nickname}
@@ -128,7 +208,7 @@ export default function ShareSettingPage({
                   가족 그룹이 없어요
                 </p>
                 <Button variant="secondary" className="mt-3" asChild>
-                  <a href="/family">가족 탭으로 이동</a>
+                  <Link href="/family">가족 탭으로 이동</Link>
                 </Button>
               </CardContent>
             </Card>
@@ -136,7 +216,7 @@ export default function ShareSettingPage({
         </div>
 
         {/* 안내 문구 */}
-        <Card className="border-dashed bg-[var(--color-divider)]">
+        <Card className="border-dashed bg-[var(--color-divider)]/50">
           <CardContent className="p-4">
             <div className="flex items-start gap-2">
               <svg
@@ -159,6 +239,15 @@ export default function ShareSettingPage({
             </div>
           </CardContent>
         </Card>
+
+        {/* 삭제 버튼 */}
+        <Button
+          variant="outline"
+          className="mt-6 w-full text-red-500 hover:bg-red-50 hover:text-red-600"
+          onClick={handleDelete}
+        >
+          이 약 삭제하기
+        </Button>
       </div>
 
       {/* 하단 CTA */}
